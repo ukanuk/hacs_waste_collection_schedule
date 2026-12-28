@@ -113,7 +113,14 @@ class Source:
                         interval = timedelta(weeks=period_length)
                         projected = set()
                         for day in item["nextServiceDays"]:
-                            current = datetime.strptime(day, "%Y-%m-%d").date()
+                            seed = datetime.strptime(day, "%Y-%m-%d").date()
+                            # publicPickup advances nextServiceDays on the
+                            # original unshifted date, even when a holiday
+                            # still delays that pickup. Seed one prior
+                            # interval so the unshifted date is present for
+                            # holiday adjustment; dates that remain before
+                            # today are dropped after holidays are applied.
+                            current = seed - interval
                             while current <= end_date:
                                 projected.add(current)
                                 current += interval
@@ -228,6 +235,26 @@ class Source:
                         and same_week(h, pickup["date"])
                     ):
                         pickup["date"] = pickup["date"] + timedelta(days=1)
+
+        # Prior-interval seeds and unshifted holiday dates can land before
+        # today; keep today and future dates only, and drop duplicates that
+        # a shift could create for the same service.
+        upcoming = []
+        seen_pickups: set = set()
+        for pickup in schedule:
+            if pickup["date"] < today:
+                continue
+            key = (
+                pickup["date"],
+                pickup["waste_type"],
+                pickup["waste_description"],
+                pickup["service"],
+            )
+            if key in seen_pickups:
+                continue
+            seen_pickups.add(key)
+            upcoming.append(pickup)
+        schedule = upcoming
 
         # Build final schedule
         entries = []
